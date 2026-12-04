@@ -13,5 +13,9 @@
     "puppeteer-core": "^25.14.0",
     "vitepress": "^1.6.4",
     "yaml": "^2.9.1"
+  },
+  "//": "overrides.vite: vitepress 1.6.4 pins vite ^5, which has no patched release for the Dependabot vite/esbuild alerts. Remove this override when vitepress ships a stable release that depends on vite >= 6.4.4.",
+  "overrides": {
+    "vite": "^6.4.4"
   }
 }
