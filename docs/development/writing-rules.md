@@ -20,7 +20,7 @@ reclaimable data:
   requires_no_process: [npm]          # optional: process names that must not be running
   prefer_command:                     # optional: official tool used instead of deleting
     argv: [npm, cache, clean, --force]
-    description: Empties the npm cache.
+    description: Empties the npm cache. # `{name}` in argv is the item's file name
   examples: ["~/.npm/_cacache"]       # required: paths this rule must match (tested)
   non_examples: ["~/.npm/config"]     # optional: paths it must not match (tested)
 ```
@@ -29,6 +29,7 @@ Other fields:
 
 | Field | |
 | --- | --- |
+| `artifact` | Instead of `paths`, see [Folders inside projects](#folders-inside-projects) |
 | `exclude` | Globs this rule must skip |
 | `kind` | `any` (default), `dir` or `file` |
 | `min_age_days` | Only items whose modification time is older than this |
@@ -36,8 +37,27 @@ Other fields:
 | `priority` | Higher wins when two rules match the same or nested paths (default 50; the catch-all rules use 10) |
 | `permanent` | Cleaning deletes for good (only the Trash rule) |
 
-Categories: `ai-models`, `xcode`, `javascript`, `jvm`, `python`, `rust-go`, `containers`, `homebrew`, `app-caches`,
+Categories: `projects`, `ai-models`, `xcode`, `javascript`, `jvm`, `python`, `rust-go`, `dotnet-dart`, `containers`, `homebrew`, `app-caches`,
 `browsers`, `logs`, `downloads`, `backups`, `trash`.
+
+## Folders inside projects
+
+`core/rules/projects.yaml` is shared by every platform. Its rules look for folder names anywhere in the home folder, so
+they must prove that a tool wrote the folder:
+
+```yaml
+- id: project-pods
+  # name, category, safety and explanation as usual
+  artifact:
+    dirs: [Pods]                      # exact folder names
+    markers: [Podfile.lock]           # one of these exists next to the folder
+    ancestor_markers: []              # one of these exists next to it or above, within the repository
+    signature: [Manifest.lock]        # one of these exists inside the folder
+    keep_if_contains: ["*.ipa"]       # none of these exists inside it
+    needs_ignored: false              # git must ignore it; use it for names such as `build`
+```
+
+A folder with files committed to git is never offered. Add a case for the new rule to `core/tests/projects.rs`.
 
 ## Choosing the safety level
 
@@ -54,7 +74,7 @@ Categories: `ai-models`, `xcode`, `javascript`, `jvm`, `python`, `rust-go`, `con
 
 ## Testing
 
-Every rule needs at least one `examples` entry. The test suite builds a fake home folder containing all examples of all
+Every rule with `paths` needs at least one `examples` entry. The test suite builds a fake home folder containing all examples of all
 rules and checks that each example is claimed by its own rule (and each `non_examples` entry is not), which also tests
 how rules with overlapping paths resolve:
 

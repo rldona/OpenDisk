@@ -10,6 +10,7 @@ fn main() {
         "cancel_scan",
         "get_tree",
         "get_findings",
+        "get_large_files",
         "create_plan",
         "execute_plan",
         "undo_run",

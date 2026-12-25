@@ -9,7 +9,8 @@ export interface Rule {
   category: string;
   safety: "regenerable" | "review" | "personal";
   explanation: string;
-  paths: string[];
+  paths?: string[];
+  artifact?: { dirs: string[] };
   requires_closed?: string[];
   requires_no_process?: string[];
   prefer_command?: { argv: string[]; description: string };
@@ -26,12 +27,15 @@ export default {
     "../../core/rules/macos.yaml",
     "../../core/rules/linux.yaml",
     "../../core/rules/windows.yaml",
+    "../../core/rules/projects.yaml",
   ],
   load(): Record<"macos" | "linux" | "windows", Rule[]> {
+    // The project rules are shared by every platform.
+    const projects = load("projects.yaml");
     return {
-      macos: load("macos.yaml"),
-      linux: load("linux.yaml"),
-      windows: load("windows.yaml"),
+      macos: [...load("macos.yaml"), ...projects],
+      linux: [...load("linux.yaml"), ...projects],
+      windows: [...load("windows.yaml"), ...projects],
     };
   },
 };

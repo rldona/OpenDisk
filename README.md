@@ -35,18 +35,20 @@ APFS snapshots, the safety model, the [list of rules](https://rldona.github.io/O
 ## Features
 
 - **Scan** your home folder or the whole data volume in parallel, with a **disk map** that includes hidden folders
-- **Platform-specific rule sets** (50 or more rules each, 61 on macOS) that recognise reclaimable space and explain it: Xcode DerivedData, device support files, archives and
+- **Platform-specific rule sets** (more than 60 rules each) that recognise reclaimable space and explain it: Xcode DerivedData, device support files, archives and
   simulators; npm, Yarn, pnpm, Bun, Playwright; Gradle, Maven, Android emulators; Cargo, rustup, Go; pip, uv, Poetry,
   conda; Hugging Face, PyTorch, Whisper, Ollama, GPT4All and LM Studio models; Docker Desktop; Homebrew; Slack,
   Discord, Teams, VS Code, Cursor, Spotify, Chrome, Edge, Brave, Arc and Firefox caches; logs; old installers in
   Downloads; iOS backups and firmware; the Trash
+- **Projects**: finds the packages and builds inside your projects (`node_modules`, `target`, Gradle and Xcode `build`,
+  `.venv`…), tells you which projects you no longer use and cleans those. Never your code, nor anything committed to git
 - **Findings** grouped by category and sorted by size, each with a plain-language explanation and a safety badge
 - **Large files**: a separate view lists every file above 100 MB, 500 MB, 1 GB or 5 GB anywhere in the scanned disk,
   largest first. Files inside your home folder can go to the Trash after the same preview; files elsewhere are shown
   but marked as protected
 - **Preview → dry run → clean**, with the **space really freed** measured on the disk afterwards
 - **Undo**: everything moved to the Trash is journaled and can be put back
-- **Official tools first** when they exist: `xcrun simctl delete unavailable`, `brew cleanup`, `docker system prune`,
+- **Official tools first** when they exist: `xcrun simctl delete`, `brew cleanup`, `docker system prune`,
   `go clean -modcache`, `pnpm store prune`, `conda clean`
 - **APFS local snapshots** listed and explained (why freed space may not show up right away)
 - **Full Disk Access** detection with a shortcut to the right System Settings pane
@@ -91,7 +93,7 @@ npm run demo                                # the UI in a browser with made-up d
 | Layer | Choice |
 | --- | --- |
 | Engine | Rust library: parallel scanner (directory tree, allocated sizes and large files), YAML rule engine, cleaner with journal (`core/`) |
-| Rules | Declarative YAML embedded in the binary, each tested against its own examples (`core/rules/{macos,linux,windows}.yaml`) |
+| Rules | Declarative YAML embedded in the binary, each tested against its own examples (`core/rules/{macos,linux,windows,projects}.yaml`) |
 | Desktop app | [Tauri 2](https://tauri.app) with React + TypeScript (`app/`), commands allowlisted |
 | Command line | `opendisk` on the same engine (`cli/`) |
 | Scan history | SQLite, local only |
@@ -102,6 +104,7 @@ npm run demo                                # the UI in a browser with made-up d
 core/src/scan.rs       parallel walk, allocated sizes, hardlinks once, no symlinks, no volume crossing
 core/src/rules.rs      rule loading, validation and matching
 core/src/findings.rs   expands rules against a home folder, resolves overlaps, sizes matches
+core/src/projects.rs   packages and builds inside projects, and when each was last used
 core/src/clean.rs      plan → execute → verify, re-checks before every action
 core/src/journal.rs    journal and undo
 core/src/paths.rs      the hard denylist

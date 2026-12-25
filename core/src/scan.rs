@@ -279,14 +279,17 @@ impl Walker<'_> {
     }
 }
 
-fn pool() -> &'static rayon::ThreadPool {
+/// Threads for every recursive walk. Waiting tasks run other tasks on top of
+/// their own stack, so walks must not use rayon's global pool (2 MB stacks).
+pub(crate) fn pool() -> &'static rayon::ThreadPool {
     static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
         let threads = std::thread::available_parallelism().map_or(8, |n| n.get()).clamp(4, 16);
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
             // Recursion depth follows directory depth (deep node_modules).
-            .stack_size(16 << 20)
+            // Only the part really used takes memory.
+            .stack_size(64 << 20)
             .thread_name(|i| format!("opendisk-scan-{i}"))
             .build()
             .expect("scan thread pool")

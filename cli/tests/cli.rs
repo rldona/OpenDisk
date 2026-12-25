@@ -87,3 +87,25 @@ fn lists_large_files_and_dry_runs_their_clean() {
     assert!(out.contains("Dry run"), "{out}");
     assert!(big.exists(), "the dry run must not remove anything");
 }
+
+#[test]
+fn clean_leaves_active_projects_alone() {
+    let (_tmp, home, _cache) = fixture();
+    let deps = home.join("code/web/node_modules");
+    fs::create_dir_all(&deps).unwrap();
+    fs::write(deps.join("dep.js"), vec![1u8; 2_000_000]).unwrap();
+    fs::write(home.join("code/web/package.json"), "{}").unwrap();
+    fs::write(home.join("code/web/yarn.lock"), "").unwrap();
+
+    let (ok, out) = opendisk(&home, &["projects"]);
+    assert!(ok, "{out}");
+    assert!(out.contains("node_modules") && out.contains("used today"), "{out}");
+    let (ok, out) = opendisk(&home, &["projects", "--idle-days", "30"]);
+    assert!(ok && !out.contains("node_modules"), "{out}");
+
+    let (ok, out) = opendisk(&home, &["clean"]);
+    assert!(ok && !out.contains("node_modules"), "{out}");
+    let (ok, out) = opendisk(&home, &["clean", "--idle-days", "0"]);
+    assert!(ok && out.contains("node_modules"), "{out}");
+    assert!(deps.exists());
+}

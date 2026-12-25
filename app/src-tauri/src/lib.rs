@@ -469,3 +469,26 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running OpenDisk");
 }
+
+#[cfg(test)]
+mod tests {
+    /// A command missing from the allowlist compiles but fails in the app.
+    #[test]
+    fn every_command_is_allowed() {
+        let handlers = include_str!("lib.rs")
+            .split_once("generate_handler![")
+            .and_then(|(_, rest)| rest.split_once(']'))
+            .unwrap()
+            .0;
+        let build = include_str!("../build.rs");
+        let capabilities = include_str!("../capabilities/default.json");
+        for command in handlers.split(',').map(str::trim).filter(|c| !c.is_empty()) {
+            assert!(
+                build.contains(&format!("\"{command}\"")),
+                "{command} missing in build.rs"
+            );
+            let permission = format!("\"allow-{}\"", command.replace('_', "-"));
+            assert!(capabilities.contains(&permission), "{command} missing in capabilities");
+        }
+    }
+}

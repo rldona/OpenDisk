@@ -13,6 +13,7 @@
     "allow-cancel-scan",
     "allow-get-tree",
     "allow-get-findings",
+    "allow-get-large-files",
     "allow-create-plan",
     "allow-execute-plan",
     "allow-undo-run",

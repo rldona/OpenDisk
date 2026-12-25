@@ -1,6 +1,7 @@
 //! Every built-in rule is tested against its own `examples` and
 //! `non_examples`, all placed together in one fake home folder so priority
-//! resolution between rules is tested too. Nothing here touches the real home.
+//! resolution between rules is tested too. Project rules have their own tests in
+//! `projects.rs`. Nothing here touches the real home.
 
 use std::fs;
 use std::path::{Path, PathBuf};

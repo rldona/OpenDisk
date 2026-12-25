@@ -12,12 +12,13 @@ import {
   type Selection,
 } from "./api";
 import { Findings } from "./Findings";
+import { Projects } from "./Projects";
 import { LargeFiles } from "./LargeFiles";
 import { Treemap } from "./Treemap";
 import { Snapshots } from "./Snapshots";
 import { CleanDialog } from "./CleanDialog";
 
-type Tab = "findings" | "map" | "large" | "snapshots";
+type Tab = "projects" | "findings" | "map" | "large" | "snapshots";
 type Phase = "idle" | "scanning" | "ready";
 
 export default function App() {
@@ -79,6 +80,10 @@ export default function App() {
       setPhase(done ? "ready" : "idle");
     }
   };
+
+  // Project folders have their own tab, grouped by project.
+  const projectFindings = useMemo(() => findings.filter((f) => f.category === "projects"), [findings]);
+  const otherFindings = useMemo(() => findings.filter((f) => f.category !== "projects"), [findings]);
 
   const selectedBytes = useMemo(() => [...selected.values()].reduce((s, i) => s + i.bytes, 0), [selected]);
   const selectsPermanent = useMemo(
@@ -238,6 +243,7 @@ export default function App() {
               {(
                 [
                   ["findings", "Findings"],
+                  ["projects", "Projects"],
                   ["map", "Disk map"],
                   ["large", "Large files"],
                   ...(isMac ? ([["snapshots", "Snapshots"]] as const) : []),
@@ -253,7 +259,17 @@ export default function App() {
                 home={home}
                 fileManager={fileManager}
                 pathSep={pathSep}
-                findings={findings}
+                findings={otherFindings}
+                selected={selected}
+                onChange={setSelected}
+              />
+            )}
+            {tab === "projects" && (
+              <Projects
+                home={home}
+                fileManager={fileManager}
+                pathSep={pathSep}
+                findings={projectFindings}
                 selected={selected}
                 onChange={setSelected}
               />
@@ -276,12 +292,12 @@ export default function App() {
         )}
       </main>
 
-      {phase === "ready" && (tab === "findings" || tab === "large") && selected.size > 0 && (
+      {phase === "ready" && (tab === "findings" || tab === "projects" || tab === "large") && selected.size > 0 && (
         <footer className="selection-bar">
           <span>
             <strong>{selected.size}</strong> selected · <strong>{formatBytes(selectedBytes)}</strong>
           </span>
-          {tab === "findings" && (
+          {tab !== "large" && (
             <label title={`Regenerable caches are deleted right away instead of going to the ${trashName}, so the space comes back now.`}>
               <input type="checkbox" checked={deleteRegenerable} onChange={(e) => setDeleteRegenerable(e.target.checked)} />
               Delete regenerable caches immediately

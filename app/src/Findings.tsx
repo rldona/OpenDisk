@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { api, formatBytes, tildify, type Finding, type Safety, type Selection } from "./api";
+import { api, formatBytes, lastUsedText, tildify, type Finding, type Safety, type Selection } from "./api";
 
 export const SAFETY_TEXT: Record<Safety, { label: string; hint: string }> = {
   regenerable: { label: "Regenerable", hint: "A cache the tool rebuilds on its own." },
@@ -123,9 +123,10 @@ export function Findings({ home, fileManager, pathSep, findings, selected, onCha
                             onChange={(e) => toggleItems(f, [i.path], e.target.checked)}
                           />
                           <span className="path" title={i.path}>
-                            {tildify(i.path, home, pathSep)}
+                            {i.label ?? tildify(i.path, home, pathSep)}
                           </span>
                         </label>
+                        {i.last_used !== null && <span className="muted small">{lastUsedText(i.last_used)}</span>}
                         {i.requires_closed.length > 0 && (
                           <span className="muted small" title="Must be closed before cleaning">
                             needs {i.requires_closed.join(", ")} closed

@@ -10,9 +10,9 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use opendisk_core::clean::{self, Action, CleanOptions, Selection, Status};
-use opendisk_core::findings::{self, Finding, MeasureSizer};
+use opendisk_core::findings::{self, Finding, Item, MeasureSizer};
 use opendisk_core::format::{bytes, parse_bytes};
-use opendisk_core::journal::Journal;
+use opendisk_core::journal::{self, Journal};
 use opendisk_core::rules::{RuleSet, Safety};
 use opendisk_core::scan::{self, DirNode, ScanOptions};
 use opendisk_core::system::{RealSystem, TRASH_NAME};
@@ -85,6 +85,18 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// List dependencies and builds inside projects (node_modules, target,
+    /// build, .venv...), by project, with when each one was last used.
+    Projects {
+        /// Only projects not used for this many days.
+        #[arg(long, default_value_t = 0)]
+        idle_days: u32,
+        /// Hide folders smaller than this.
+        #[arg(long, default_value = "1MB")]
+        min_size: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Clean findings. Dry run unless --execute is given.
     Clean {
         /// Only these rule IDs (repeatable). Default: every regenerable rule.
@@ -96,6 +108,10 @@ enum Command {
         /// Hide items smaller than this.
         #[arg(long, default_value = "1MB")]
         min_size: String,
+        /// Inside projects, only clean the ones not used for this many days.
+        /// 0 includes the projects you are working on.
+        #[arg(long, default_value_t = DEFAULT_IDLE_DAYS)]
+        idle_days: u32,
         /// Really clean. Without it nothing is changed.
         #[arg(long)]
         execute: bool,
@@ -129,6 +145,9 @@ enum Command {
         open: bool,
     },
 }
+
+/// `clean` leaves projects used more recently than this alone.
+const DEFAULT_IDLE_DAYS: u32 = 30;
 
 #[derive(Clone, Copy, ValueEnum)]
 enum SafetyArg {
@@ -170,10 +189,16 @@ fn main() -> Result<()> {
             yes,
             json,
         } => cmd_large(&home, path, &min_size, clean, execute, yes, json),
+        Command::Projects {
+            idle_days,
+            min_size,
+            json,
+        } => cmd_projects(&home, idle_days, &min_size, json),
         Command::Clean {
             rules,
             safety,
             min_size,
+            idle_days,
             execute,
             dry_run: _,
             delete_regenerable,
@@ -186,6 +211,7 @@ fn main() -> Result<()> {
                 rules,
                 safety: safety.into_iter().map(Into::into).collect(),
                 min_size,
+                idle_days,
                 execute,
                 opts: CleanOptions {
                     delete_regenerable,
@@ -313,8 +339,8 @@ fn safety_label(s: Safety) -> &'static str {
     }
 }
 
-fn load_findings(home: &Path, min: u64) -> Vec<Finding> {
-    let mut found = findings::find(RuleSet::builtin(), home, &MeasureSizer);
+fn load_findings(rules: &RuleSet, home: &Path, min: u64) -> Vec<Finding> {
+    let mut found = findings::find(rules, home, &MeasureSizer);
     for f in &mut found {
         f.items.retain(|i| i.bytes >= min);
         f.total_bytes = f.items.iter().map(|i| i.bytes).sum();
@@ -324,7 +350,7 @@ fn load_findings(home: &Path, min: u64) -> Vec<Finding> {
 }
 
 fn cmd_findings(home: &Path, min_size: &str, all: bool, json: bool) -> Result<()> {
-    let found = load_findings(home, min_bytes(min_size)?);
+    let found = load_findings(RuleSet::builtin(), home, min_bytes(min_size)?);
     if json {
         println!("{}", serde_json::to_string_pretty(&found)?);
         return Ok(());
@@ -350,7 +376,8 @@ fn cmd_findings(home: &Path, min_size: &str, all: bool, json: bool) -> Result<()
             );
             let shown = if all { f.items.len() } else { 5 };
             for i in f.items.iter().take(shown) {
-                println!("  {:>10}      {}", bytes(i.bytes), display_home(&i.path, home));
+                let label = i.label.as_ref().map(|l| format!("  {l}")).unwrap_or_default();
+                println!("  {:>10}      {}{label}", bytes(i.bytes), display_home(&i.path, home));
             }
             if f.items.len() > shown {
                 println!("              … and {} more", f.items.len() - shown);
@@ -361,6 +388,75 @@ fn cmd_findings(home: &Path, min_size: &str, all: bool, json: bool) -> Result<()
     if fda::status(home).state == fda::FdaState::Denied {
         println!("Note: no Full Disk Access; Mail, Messages, Trash and some containers were not counted.");
     }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct ProjectOut {
+    path: PathBuf,
+    bytes: u64,
+    last_used: Option<u64>,
+    items: Vec<ProjectItemOut>,
+}
+
+#[derive(Serialize)]
+struct ProjectItemOut {
+    rule_id: String,
+    path: PathBuf,
+    bytes: u64,
+    safety: Safety,
+}
+
+fn cmd_projects(home: &Path, idle_days: u32, min_size: &str, json: bool) -> Result<()> {
+    let now = journal::now();
+    let mut projects: std::collections::BTreeMap<PathBuf, ProjectOut> = Default::default();
+    for f in load_findings(&RuleSet::builtin().projects_only(), home, min_bytes(min_size)?) {
+        for i in f.items.into_iter().filter(|i| i.idle_for(idle_days, now)) {
+            let Some(path) = i.project else { continue };
+            let p = projects.entry(path.clone()).or_insert_with(|| ProjectOut {
+                path,
+                bytes: 0,
+                last_used: i.last_used,
+                items: Vec::new(),
+            });
+            p.bytes += i.bytes;
+            p.items.push(ProjectItemOut {
+                rule_id: f.rule_id.clone(),
+                path: i.path,
+                bytes: i.bytes,
+                safety: f.safety,
+            });
+        }
+    }
+    let mut projects: Vec<ProjectOut> = projects.into_values().collect();
+    projects.sort_by_key(|p| std::cmp::Reverse(p.bytes));
+    if json {
+        println!("{}", serde_json::to_string_pretty(&projects)?);
+        return Ok(());
+    }
+    for p in &mut projects {
+        let used = match p.last_used.map(|t| now.saturating_sub(t) / 86_400) {
+            Some(0) => "used today".to_string(),
+            Some(d) => format!("last used {d} day{} ago", if d == 1 { "" } else { "s" }),
+            None => "last use unknown".to_string(),
+        };
+        println!("\n{:>10}  {}  ({used})", bytes(p.bytes), display_home(&p.path, home));
+        p.items.sort_by_key(|i| std::cmp::Reverse(i.bytes));
+        for i in &p.items {
+            let rel = i.path.strip_prefix(&p.path).unwrap_or(&i.path);
+            println!(
+                "{:>10}      {} [{}]",
+                bytes(i.bytes),
+                rel.display(),
+                safety_label(i.safety)
+            );
+        }
+    }
+    println!(
+        "\nTotal: {} in {} projects",
+        bytes(projects.iter().map(|p| p.bytes).sum()),
+        projects.len()
+    );
     Ok(())
 }
 
@@ -484,6 +580,7 @@ struct CleanArgs {
     rules: Vec<String>,
     safety: Vec<Safety>,
     min_size: String,
+    idle_days: u32,
     execute: bool,
     opts: CleanOptions,
     yes: bool,
@@ -497,7 +594,9 @@ fn cmd_clean(home: &Path, args: CleanArgs) -> Result<()> {
             bail!("unknown rule {id:?} (see `opendisk rules`)");
         }
     }
-    let found = load_findings(home, min_bytes(&args.min_size)?);
+    let found = load_findings(rules, home, min_bytes(&args.min_size)?);
+    let now = journal::now();
+    let wanted = |i: &Item| i.project.is_none() || i.idle_for(args.idle_days, now);
     let selected: Vec<Selection> = found
         .iter()
         .filter(|f| {
@@ -510,7 +609,7 @@ fn cmd_clean(home: &Path, args: CleanArgs) -> Result<()> {
             }
         })
         .flat_map(|f| {
-            f.items.iter().map(|i| Selection {
+            f.items.iter().filter(|i| wanted(i)).map(|i| Selection {
                 rule_id: Some(f.rule_id.clone()),
                 path: i.path.clone(),
                 bytes: i.bytes,

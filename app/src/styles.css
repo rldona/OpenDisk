@@ -594,3 +594,24 @@ tr.blocked td {
   font-weight: 600;
   white-space: nowrap;
 }
+
+.projects > p {
+  margin: 10px 0 14px;
+}
+.project-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.projects .finding-title {
+  min-width: 0;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.project-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}

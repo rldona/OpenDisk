@@ -595,3 +595,37 @@ fn real_recycle_bin_roundtrip() {
     opendisk_core::system::restore_trashed(&trashed, &path).unwrap();
     assert!(path.join("a.txt").exists(), "Undo put the folder back");
 }
+
+/// `device.plist` is only read on macOS.
+#[cfg(target_os = "macos")]
+#[test]
+fn simulators_are_deleted_one_by_one_unless_running_or_orphaned() {
+    let mut f = fixture();
+    f.sys.commands.insert("xcrun".into());
+    let devices = f.home.join("Library/Developer/CoreSimulator/Devices");
+    let device = |udid: &str, state: Option<u8>| {
+        let dir = devices.join(udid);
+        make_dir(&dir, 4096);
+        if let Some(state) = state {
+            let plist = format!(
+                "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>name</key><string>iPhone</string>\
+                 <key>state</key><integer>{state}</integer></dict></plist>"
+            );
+            fs::write(dir.join("device.plist"), plist).unwrap();
+        }
+        dir
+    };
+    let off = device("AAAAAAAA-0000-0000-0000-000000000001", Some(1));
+    let booted = device("AAAAAAAA-0000-0000-0000-000000000002", Some(3));
+    let orphan = device("AAAAAAAA-0000-0000-0000-000000000003", None);
+    let picked = [&off, &booted, &orphan].map(|p| sel("simulator-devices", p));
+    let plan = clean::plan(&picked, rules(), &f.home, &f.sys, &CleanOptions::default());
+    assert!(!plan.items[1].blockers.is_empty(), "running simulators are kept");
+    assert_eq!(plan.items[2].action, Action::Trash);
+    clean::execute(&plan, rules(), &f.sys, Some(&f.journal), false).unwrap();
+    assert_eq!(
+        *f.sys.ran.lock().unwrap(),
+        [["xcrun", "simctl", "delete", "AAAAAAAA-0000-0000-0000-000000000001"]]
+    );
+    assert!(booted.exists() && !orphan.exists());
+}

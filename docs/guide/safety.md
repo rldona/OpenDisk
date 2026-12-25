@@ -20,6 +20,9 @@ Items go to the Trash (the Recycle Bin on Windows) through the same system call 
 OpenDisk only cleans paths that one of its [rules](/reference/rules) covers, or that you picked yourself (those always
 go to the Trash). Each rule explains why its paths are safe to remove. On Windows, an item bigger than the Recycle Bin is blocked in the preview instead of letting Windows delete it permanently, and emptying the Recycle Bin is left to File Explorer.
 
+Folders inside [projects](./projects) need more proof: the project's own files next to them and nothing committed to
+git.
+
 On top of that, a **hard denylist** refuses, whatever is selected:
 
 - anything outside your home folder (`/System`, `/usr`, `/Library`, `/Applications`, other volumes…);
@@ -54,7 +57,7 @@ the app is detected from the folder name.
 
 ## Official tools first
 
-When a tool has its own way to clean up, OpenDisk uses it instead of deleting files: `xcrun simctl delete unavailable`,
+When a tool has its own way to clean up, OpenDisk uses it instead of deleting files: `xcrun simctl delete`,
 `brew cleanup --prune=all`, `docker system prune --force`, `go clean -modcache`, `pnpm store prune`,
 `conda clean --all`. They run directly, never through a shell.
 
