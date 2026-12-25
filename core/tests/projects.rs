@@ -74,6 +74,11 @@ impl Home {
     /// Makes everything below `rel` look `days` old.
     fn age(&self, rel: &str, days: i64) -> &Self {
         fn set(path: &Path, t: filetime::FileTime) {
+            // Read-only files, which Windows refuses to touch. Their dates are
+            // never looked at.
+            if path.ends_with(".git/objects") {
+                return;
+            }
             if path.is_dir() {
                 for e in fs::read_dir(path).unwrap() {
                     set(&e.unwrap().path(), t);
