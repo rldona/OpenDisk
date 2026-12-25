@@ -30,6 +30,42 @@
   };
 
   let findings = structuredClone(D.findings);
+  for (const f of findings) for (const i of f.items) Object.assign(i, { label: null, project: null, last_used: null });
+  // Packages and builds inside made-up projects: [project, days idle, folders].
+  const projectRules = {
+    "project-node-modules": ["node_modules", "regenerable", "Installed JavaScript packages. The project has a lockfile, so `npm install` brings back the same versions."],
+    "project-js-builds": ["JavaScript build caches", "regenerable", "Build output and caches. The next build creates them again."],
+    "project-cargo-target": ["Cargo target folders", "regenerable", "Compiled Rust code. Same as `cargo clean`."],
+    "project-gradle-build": ["Gradle build folders", "review", "Build output. `./gradlew build` creates it again."],
+  };
+  const demoProjects = [
+    ["Code/web-shop", 0, [["project-node-modules", "node_modules", 2.1e9], ["project-js-builds", "apps/store/.next", 0.9e9]]],
+    ["Code/old-landing", 210, [["project-node-modules", "node_modules", 1.4e9]]],
+    ["Code/chess-engine", 95, [["project-cargo-target", "target", 5.2e9]]],
+    ["Code/notes-android", 41, [["project-gradle-build", "app/build", 1.8e9]]],
+  ];
+  for (const [id, [name, safety, explanation]] of Object.entries(projectRules)) {
+    const items = demoProjects.flatMap(([project, days, folders]) =>
+      folders
+        .filter(([rule]) => rule === id)
+        .map(([, folder, bytes]) => ({
+          path: `${root}/${project}/${folder}`,
+          bytes,
+          files: 1000,
+          is_dir: true,
+          modified: null,
+          requires_closed: [],
+          label: null,
+          project: `${root}/${project}`,
+          last_used: Math.floor(Date.now() / 1000) - days * 86_400,
+        })),
+    );
+    findings.push({
+      rule_id: id, name, category: "projects", category_label: "Project dependencies & builds", safety, explanation,
+      prefer_command: null, permanent: false, requires_no_process: [],
+      total_bytes: items.reduce((s, i) => s + i.bytes, 0), items,
+    });
+  }
   let largeFiles = [
     { path: `${root}/Movies/holidays-2025.mkv`, size: 6_800_000_000, modified: 1_735_689_600, cleanable: true, protected: null },
     { path: `${root}/Downloads/ubuntu-24.04.iso`, size: 5_900_000_000, modified: 1_735_689_600, cleanable: true, protected: null },

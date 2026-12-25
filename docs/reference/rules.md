@@ -10,8 +10,8 @@ const labels = { macos: "macOS", linux: "Linux", windows: "Windows" };
 const files = { macos: "macos.yaml", linux: "linux.yaml", windows: "windows.yaml" };
 const rules = computed(() => sets[platform.value]);
 const categories = [
-  ["ai-models", "AI models"], ["xcode", "Xcode & simulators"], ["javascript", "JavaScript"], ["jvm", "Java & Android"],
-  ["python", "Python"], ["rust-go", "Rust & Go"], ["containers", "Containers"], ["homebrew", "Homebrew"],
+  ["projects", "Project dependencies & builds"], ["ai-models", "AI models"], ["xcode", "Xcode & simulators"], ["javascript", "JavaScript"], ["jvm", "Java & Android"],
+  ["python", "Python"], ["rust-go", "Rust & Go"], ["dotnet-dart", ".NET & Flutter"], ["containers", "Containers"], ["homebrew", "Homebrew"],
   ["app-caches", "App caches"], ["browsers", "Browsers"], ["logs", "Logs"], ["downloads", "Downloads"],
   ["backups", "Device backups"], ["trash", "Trash"],
 ];
@@ -30,7 +30,8 @@ const categories = [
 
 OpenDisk ships **{{ rules.length }} rules for {{ labels[platform] }}**. This page is generated from
 [`core/rules/{{ files[platform] }}`](https://github.com/rldona/OpenDisk/blob/main/core/rules/{{ files[platform] }}),
-the same file that is compiled into the {{ labels[platform] }} app, so it is always up to date.
+and [`projects.yaml`](https://github.com/rldona/OpenDisk/blob/main/core/rules/projects.yaml),
+the same files that are compiled into the {{ labels[platform] }} app, so it is always up to date.
 
 Paths are relative to your home folder (`~`). On Windows, `%LOCALAPPDATA%` and `%APPDATA%` are written as
 `~/AppData/Local` and `~/AppData/Roaming`. `*` matches anything inside one folder level and `{a,b}` matches either name.
@@ -43,7 +44,8 @@ See [Safety model](/guide/safety) for what each safety level means.
     <p>{{ r.explanation }}</p>
     <ul>
       <li>Rule id: <code>{{ r.id }}</code></li>
-      <li>Paths: <code v-for="p in r.paths" :key="p" style="margin-right: 6px">{{ p }}</code></li>
+      <li v-if="r.artifact">Folders inside projects: <code v-for="d in r.artifact.dirs" :key="d" style="margin-right: 6px">{{ d }}</code></li>
+      <li v-else>Paths: <code v-for="p in r.paths" :key="p" style="margin-right: 6px">{{ p }}</code></li>
       <li v-if="r.requires_closed?.length">Apps that must be closed: <code v-for="b in r.requires_closed" :key="b" style="margin-right: 6px">{{ b }}</code></li>
       <li v-if="r.requires_no_process?.length">Processes that must not run: <code v-for="p in r.requires_no_process" :key="p" style="margin-right: 6px">{{ p }}</code></li>
       <li v-if="r.prefer_command">Cleans with <code>{{ r.prefer_command.argv.join(" ") }}</code>: {{ r.prefer_command.description }}</li>

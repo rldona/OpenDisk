@@ -1,13 +1,16 @@
 //! Expands the rules against a home folder and sizes what they match.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 
 use crate::paths;
+use crate::projects;
 use crate::rules::{expand, CompiledRule, MatchKind, PreferCommand, RuleSet, Safety};
 use crate::scan::{self, ScanResult};
+use crate::simulators;
 use crate::size;
 
 /// One path a rule matched.
@@ -21,6 +24,22 @@ pub struct Item {
     pub modified: Option<u64>,
     /// Bundle IDs that must be closed to clean this item.
     pub requires_closed: Vec<String>,
+    /// A readable name when the path does not say it (simulators).
+    pub label: Option<String>,
+    /// The project this item belongs to (project rules only).
+    pub project: Option<PathBuf>,
+    /// When the project or simulator was last used, seconds since the epoch.
+    pub last_used: Option<u64>,
+}
+
+impl Item {
+    /// Whether it was last used at least `days` ago. Unknown is not idle.
+    pub fn idle_for(&self, days: u32, now: u64) -> bool {
+        days == 0
+            || self
+                .last_used
+                .is_some_and(|t| now.saturating_sub(t) >= u64::from(days) * 86_400)
+    }
 }
 
 /// Everything one rule matched.
@@ -85,6 +104,9 @@ pub fn resolve(rules: &RuleSet, home: &Path) -> Vec<(usize, Vec<PathBuf>)> {
     let now = SystemTime::now();
     for idx in order {
         let rule = &rules.rules[idx];
+        if rule.artifact.is_some() {
+            continue; // found by one shared walk below
+        }
         let compiled = CompiledRule::new(rule, home);
         let mut mine = Vec::new();
         for pattern in &rule.paths {
@@ -119,14 +141,31 @@ pub fn resolve(rules: &RuleSet, home: &Path) -> Vec<(usize, Vec<PathBuf>)> {
         claimed.extend(mine.iter().cloned());
         out.push((idx, mine));
     }
+    let mut artifacts: BTreeMap<usize, Vec<PathBuf>> = BTreeMap::new();
+    for (idx, path) in projects::discover(rules, home) {
+        if !claimed.iter().any(|c| c.starts_with(&path) || path.starts_with(c)) {
+            artifacts.entry(idx).or_default().push(path);
+        }
+    }
+    out.extend(artifacts);
     out
 }
 
 /// Finds what every rule matches under `home`, sized with `sizer`. Findings
 /// are sorted by recoverable size, items too. Empty matches are dropped.
 pub fn find(rules: &RuleSet, home: &Path, sizer: &dyn Sizer) -> Vec<Finding> {
+    scan::pool().install(|| find_in_pool(rules, home, sizer))
+}
+
+fn find_in_pool(rules: &RuleSet, home: &Path, sizer: &dyn Sizer) -> Vec<Finding> {
     use rayon::prelude::*;
     let resolved = resolve(rules, home);
+    let artifacts: Vec<PathBuf> = resolved
+        .iter()
+        .filter(|(idx, _)| rules.rules[*idx].artifact.is_some())
+        .flat_map(|(_, paths)| paths.iter().cloned())
+        .collect();
+    let used = projects::last_used(rules, &artifacts, home);
     let mut findings: Vec<Finding> = resolved
         .into_par_iter()
         .filter_map(|(idx, paths)| {
@@ -141,7 +180,25 @@ pub fn find(rules: &RuleSet, home: &Path, sizer: &dyn Sizer) -> Vec<Finding> {
                     } else {
                         (size::info(&path, &md).allocated, 1)
                     };
-                    (bytes > 0).then(|| Item {
+                    if bytes == 0 {
+                        return None;
+                    }
+                    let project = rule.artifact.is_some().then(|| projects::project_of(&path, home));
+                    let device = (rule.id == simulators::RULE_ID)
+                        .then(|| simulators::device(&path))
+                        .flatten();
+                    let last_used = match &project {
+                        Some(p) => used.get(p).copied(),
+                        None => device.as_ref().and_then(|d| d.last_booted),
+                    };
+                    Some(Item {
+                        label: match device {
+                            Some(d) => Some(d.label()),
+                            None if rule.id == simulators::RULE_ID => Some("Left over, unknown to Xcode".into()),
+                            None => None,
+                        },
+                        project,
+                        last_used,
                         requires_closed: compiled.bundle_ids_for(&path, home),
                         is_dir: md.is_dir(),
                         modified: mtime_secs(&md),

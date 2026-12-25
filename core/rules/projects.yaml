@@ -1,0 +1,202 @@
+# Rebuildable folders inside projects (all platforms).
+#
+# These rules have no fixed paths: OpenDisk looks for the folder names below
+# anywhere in the home folder. A name is never enough, so a folder is offered
+# only when all of this holds (see core/src/projects.rs):
+#
+#   markers           one of these exists next to the folder (globs)
+#   ancestor_markers  one of these exists next to it or in a folder above
+#   signature         one of these exists inside it: proof of which tool wrote it
+#   keep_if_contains  none of these exists inside it
+#   git               no tracked file inside; with `needs_ignored`, git must
+#                     ignore it too (outside a repository the signature decides)
+version: 1
+rules:
+  - id: project-node-modules
+    name: node_modules
+    category: projects
+    safety: regenerable
+    artifact:
+      dirs: [node_modules]
+      markers: [package.json]
+      ancestor_markers: [package-lock.json, npm-shrinkwrap.json, yarn.lock, pnpm-lock.yaml, bun.lock, bun.lockb]
+    explanation: >-
+      Installed JavaScript packages. The project has a lockfile, so `npm install`
+      (or yarn, pnpm, bun) brings back the same versions. With pnpm the files are
+      shared with its store, so less space than shown may come back.
+
+  - id: project-js-builds
+    name: JavaScript build caches
+    category: projects
+    safety: regenerable
+    artifact:
+      dirs: [.next, .nuxt, .turbo, .svelte-kit, .angular, .parcel-cache]
+      markers: [package.json, turbo.json]
+    explanation: >-
+      Build output and caches of Next.js, Nuxt, Turborepo, SvelteKit, Angular and
+      Parcel. The next build or dev server creates them again. Stop the
+      project's dev server first.
+
+  - id: project-cargo-target
+    name: Cargo target folders
+    category: projects
+    safety: regenerable
+    requires_no_process: [cargo, rustc]
+    artifact:
+      dirs: [target]
+      markers: [Cargo.toml]
+      signature: [CACHEDIR.TAG]
+    explanation: >-
+      Compiled Rust code. Same as `cargo clean`; the next build compiles
+      everything again.
+
+  - id: project-gradle-build
+    name: Gradle build folders
+    category: projects
+    safety: review
+    artifact:
+      dirs: [build]
+      markers: [build.gradle, build.gradle.kts, settings.gradle, settings.gradle.kts]
+      signature: [intermediates, tmp, kotlin, classes, generated, libs, reports]
+      needs_ignored: true
+    explanation: >-
+      Android, Kotlin and Java build output. `./gradlew build` creates it again.
+      It goes to the Trash because `outputs` may hold an APK or AAB you signed for
+      a release.
+
+  - id: project-gradle-cache
+    name: Gradle and NDK project caches
+    category: projects
+    safety: regenerable
+    artifact:
+      dirs: [.gradle, .kotlin, .cxx]
+      markers: [build.gradle, build.gradle.kts, settings.gradle, settings.gradle.kts]
+    explanation: >-
+      Per-project state of Gradle, the Kotlin compiler and native (CMake) builds.
+      The next build creates it again.
+
+  - id: project-maven-target
+    name: Maven target folders
+    category: projects
+    safety: review
+    artifact:
+      dirs: [target]
+      markers: [pom.xml]
+      signature: [classes, maven-status, maven-archiver, generated-sources]
+      needs_ignored: true
+    explanation: >-
+      Compiled classes and packages. `mvn package` creates them again.
+
+  - id: project-xcode-build
+    name: Xcode build data inside projects
+    category: projects
+    safety: regenerable
+    requires_closed: [com.apple.dt.Xcode]
+    requires_no_process: [xcodebuild]
+    artifact:
+      dirs: [build, DerivedData, .derivedData]
+      markers: ["*.xcodeproj", "*.xcworkspace", project.yml, Package.swift, Podfile]
+      signature: [ModuleCache.noindex, SDKStatCaches.noindex]
+      keep_if_contains: ["*.xcarchive", "*.ipa", "*.dmg", "*.pkg"]
+    explanation: >-
+      DerivedData that `xcodebuild -derivedDataPath` wrote inside the project:
+      build products, indexes and module caches. The next build creates it again.
+
+  - id: project-swiftpm-build
+    name: Swift package builds
+    category: projects
+    safety: regenerable
+    requires_no_process: [swift-build]
+    artifact:
+      dirs: [.build]
+      markers: [Package.swift]
+    explanation: >-
+      Dependencies and build products of a Swift package. `swift build` creates
+      them again.
+
+  - id: project-pods
+    name: CocoaPods dependencies
+    category: projects
+    safety: regenerable
+    artifact:
+      dirs: [Pods]
+      markers: [Podfile.lock]
+      signature: [Manifest.lock]
+    explanation: >-
+      Dependencies installed from `Podfile.lock`. `pod install` downloads them
+      again. Projects that commit their Pods folder are not listed.
+
+  - id: project-venv-locked
+    name: Python environments with a lockfile
+    category: projects
+    safety: regenerable
+    artifact:
+      dirs: [.venv, venv, env]
+      ancestor_markers: [uv.lock, poetry.lock, Pipfile.lock, pdm.lock]
+      signature: [pyvenv.cfg]
+    explanation: >-
+      Virtual environments of projects with a lockfile. `uv sync`, `poetry
+      install`, `pipenv sync` or `pdm sync` creates them again.
+
+  - id: project-venv
+    name: Python environments
+    category: projects
+    safety: review
+    artifact:
+      dirs: [.venv, venv, env]
+      markers: ["requirements*.txt", requirements, pyproject.toml, setup.py, setup.cfg, Pipfile]
+      signature: [pyvenv.cfg]
+    explanation: >-
+      Virtual environments of projects without a lockfile. You can create them
+      again from the project's requirements, but versions may differ and packages
+      you installed by hand are not recorded anywhere.
+
+  - id: project-python-caches
+    name: Python tool caches
+    category: projects
+    safety: regenerable
+    artifact:
+      dirs: [.tox, .nox, .mypy_cache, .ruff_cache, .pytest_cache]
+      markers: ["*.py", "requirements*.txt", pyproject.toml, setup.py, setup.cfg, tox.ini]
+    explanation: >-
+      Test environments and caches of tox, nox, mypy, Ruff and pytest. The tools
+      create them again.
+
+  - id: project-dotnet
+    name: .NET build folders
+    category: projects
+    safety: review
+    artifact:
+      dirs: [obj, bin]
+      markers: ["*.csproj", "*.fsproj", "*.vbproj"]
+      signature: [Debug, Release, project.assets.json]
+      needs_ignored: true
+    explanation: >-
+      Intermediate files and binaries. `dotnet build` creates them again.
+
+  - id: project-flutter
+    name: Flutter and Dart builds
+    category: projects
+    safety: review
+    artifact:
+      dirs: [build, .dart_tool]
+      markers: [pubspec.yaml]
+      signature: [app, ios, web, flutter_assets, package_config.json, flutter_build]
+      needs_ignored: true
+    explanation: >-
+      Same as `flutter clean`. `flutter pub get` and the next build create them
+      again. They go to the Trash in case you kept a signed release there.
+
+  - id: project-unity-library
+    name: Unity Library folders
+    category: projects
+    safety: review
+    requires_closed: [com.unity3d.UnityEditor5.x]
+    requires_no_process: [Unity]
+    artifact:
+      dirs: [Library]
+      markers: [ProjectSettings]
+      signature: [ArtifactDB, PackageCache]
+    explanation: >-
+      Unity's imported assets. The editor imports everything again the next time
+      you open the project, which can take a long time in big projects.

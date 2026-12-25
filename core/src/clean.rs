@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::journal::{self, Journal, JournalAction, JournalEntry};
 use crate::paths;
 use crate::rules::{CompiledRule, Rule, RuleSet, Safety};
+use crate::simulators;
 use crate::size;
 use crate::system::{System, TrashCapacity, TrashOutcome, TRASH_NAME};
 
@@ -174,6 +175,9 @@ fn static_checks(rule: Option<&Rule>, path: &Path, home: &Path) -> Vec<String> {
         if !CompiledRule::new(rule, home).matches(path) {
             out.push(format!("Not covered by rule {}", rule.id));
         }
+        if rule.id == simulators::RULE_ID && simulators::device(path).is_some_and(|d| d.booted) {
+            out.push("The simulator is running: shut it down first".into());
+        }
     }
     if !paths::ancestors_are_real(path) {
         out.push("A parent folder is a symlink or missing".into());
@@ -228,11 +232,13 @@ pub fn plan(selection: &[Selection], rules: &RuleSet, home: &Path, sys: &dyn Sys
             Some(r)
                 if r.prefer_command
                     .as_ref()
-                    .is_some_and(|c| sys.command_exists(&c.argv[0])) =>
+                    .is_some_and(|c| sys.command_exists(&c.argv[0]))
+                    // simctl refuses folders it no longer knows about.
+                    && !(r.id == simulators::RULE_ID && simulators::device(&sel.path).is_none()) =>
             {
                 let c = r.prefer_command.clone().unwrap();
                 Action::Command {
-                    argv: c.argv,
+                    argv: c.argv_for(&sel.path),
                     description: c.description,
                 }
             }

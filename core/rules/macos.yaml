@@ -166,15 +166,17 @@ rules:
     name: iOS simulators
     category: xcode
     safety: review
-    paths: ["~/Library/Developer/CoreSimulator/Devices"]
+    kind: dir
+    paths: ["~/Library/Developer/CoreSimulator/Devices/*-*-*-*-*"]
     prefer_command:
-      argv: [xcrun, simctl, delete, unavailable]
-      description: Deletes only the simulators whose OS runtime is no longer installed.
+      argv: [xcrun, simctl, delete, "{name}"]
+      description: Deletes the selected simulator for good, with its apps and data.
     explanation: >-
-      Simulator devices and the apps and data installed in them. OpenDisk runs
-      `xcrun simctl delete unavailable`, which only removes simulators whose
-      runtime is gone; delete others from Xcode > Devices and Simulators.
-    examples: ["~/Library/Developer/CoreSimulator/Devices"]
+      Simulators grow to many gigabytes with the apps, data and system assets
+      stored in them. Deleting one is permanent, but you can add the same model
+      again, empty, in Xcode > Devices and Simulators. Shut it down first.
+    examples: ["~/Library/Developer/CoreSimulator/Devices/C75D6E49-286D-46A6-8308-88124DF7A93E"]
+    non_examples: ["~/Library/Developer/CoreSimulator/Devices/device_set.plist"]
 
   - id: simulator-caches
     name: Simulator caches
@@ -291,6 +293,25 @@ rules:
       versions are not affected.
     examples: ["~/.nvm/.cache"]
 
+  - id: nvm-versions
+    name: Node.js versions installed by nvm
+    category: javascript
+    safety: review
+    paths: ["~/.nvm/versions/node/*"]
+    explanation: >-
+      Each version includes its global packages. Keep the one you use; same as
+      `nvm uninstall <version>`.
+    examples: ["~/.nvm/versions/node/v18.20.0"]
+
+  - id: nx-cache
+    name: Nx cache
+    category: javascript
+    safety: regenerable
+    paths: ["~/.nx/*/cache"]
+    explanation: >-
+      Results of tasks Nx already ran. It runs them again when needed.
+    examples: ["~/.nx/cd2c2f7db119d725/cache"]
+
   - id: js-tooling-caches
     name: JavaScript tooling caches
     category: javascript
@@ -324,12 +345,13 @@ rules:
     category: jvm
     safety: regenerable
     paths:
-      - "~/.gradle/caches"
+      - "~/.gradle/caches/*"
       - "~/.gradle/daemon"
     explanation: >-
-      Downloaded dependencies, build cache and daemon logs. Gradle downloads what
-      it needs on the next build. Run `./gradlew --stop` first.
-    examples: ["~/.gradle/caches", "~/.gradle/daemon"]
+      Downloaded dependencies (`modules-2`), build cache (`build-cache-1`), daemon
+      logs and one folder per Gradle version; old versions pile up. Gradle creates
+      what it needs on the next build. Run `./gradlew --stop` first.
+    examples: ["~/.gradle/caches/modules-2", "~/.gradle/caches/8.14.3", "~/.gradle/daemon"]
 
   - id: gradle-wrapper
     name: Gradle wrapper distributions
@@ -340,6 +362,48 @@ rules:
       Full Gradle distributions downloaded by `./gradlew`, one per version. The
       wrapper downloads the version a project needs again.
     examples: ["~/.gradle/wrapper/dists/gradle-8.7-bin"]
+
+  - id: gradle-jdks
+    name: JDKs downloaded by Gradle
+    category: jvm
+    safety: review
+    paths: ["~/.gradle/jdks/*"]
+    explanation: >-
+      Java versions Gradle downloaded for its toolchains. It downloads the one a
+      project asks for again.
+    examples: ["~/.gradle/jdks/eclipse_adoptium-21-aarch64-os_x.2"]
+
+  - id: kotlin-native
+    name: Kotlin/Native toolchains
+    category: jvm
+    safety: regenerable
+    paths: ["~/.konan/kotlin-native-*", "~/.konan/{dependencies,cache}"]
+    explanation: >-
+      Compilers and LLVM toolchains used by Kotlin Multiplatform, one folder per
+      Kotlin version. Gradle downloads the version a project needs again.
+    examples: ["~/.konan/kotlin-native-prebuilt-macos-aarch64-2.1.0", "~/.konan/dependencies"]
+
+  - id: android-system-images
+    name: Android emulator system images
+    category: jvm
+    safety: review
+    paths: ["~/Library/Android/sdk/system-images/*/*/*"]
+    explanation: >-
+      The Android versions emulators run on, several gigabytes each. An emulator
+      does not start without its image, so keep the ones you use. Android
+      Studio's SDK Manager downloads them again.
+    requires_no_process: [emulator, qemu-system-aarch64, qemu-system-x86_64]
+    examples: ["~/Library/Android/sdk/system-images/android-36/google_apis/arm64-v8a"]
+
+  - id: android-ndk
+    name: Android NDK versions
+    category: jvm
+    safety: review
+    paths: ["~/Library/Android/sdk/ndk/*"]
+    explanation: >-
+      Native toolchains, one folder per version. Projects ask for an exact
+      version (`ndkVersion`) and the Android Gradle plugin downloads it again.
+    examples: ["~/Library/Android/sdk/ndk/27.0.12077973"]
 
   - id: maven-repository
     name: Maven local repository
@@ -468,6 +532,26 @@ rules:
       Downloaded Go modules. They are read-only on disk, so OpenDisk uses
       `go clean -modcache`. Modules are downloaded again on the next build.
     examples: ["~/go/pkg/mod"]
+
+  # ---------------------------------------------------------- .NET & Flutter
+  - id: nuget-packages
+    name: NuGet packages
+    category: dotnet-dart
+    safety: regenerable
+    paths: ["~/.nuget/packages"]
+    explanation: >-
+      Packages downloaded by .NET projects. Same as `dotnet nuget locals
+      global-packages --clear`; `dotnet restore` downloads them again.
+    examples: ["~/.nuget/packages"]
+
+  - id: pub-cache
+    name: Dart and Flutter packages
+    category: dotnet-dart
+    safety: regenerable
+    paths: ["~/.pub-cache/{hosted,git}"]
+    explanation: >-
+      Packages downloaded by `pub get`, which downloads them again.
+    examples: ["~/.pub-cache/hosted"]
 
   # -------------------------------------------------------------- Containers
   - id: docker-desktop-disk

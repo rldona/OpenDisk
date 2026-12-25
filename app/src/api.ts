@@ -70,6 +70,12 @@ export interface Item {
   is_dir: boolean;
   modified: number | null;
   requires_closed: string[];
+  /** Readable name when the path does not say it (simulators). */
+  label: string | null;
+  /** Project the item belongs to (project rules only). */
+  project: string | null;
+  /** Last use of the project or simulator, seconds since the epoch. */
+  last_used: number | null;
 }
 
 export interface Finding {
@@ -210,6 +216,18 @@ export function formatBytes(n: number): string {
   }
   const s = u === 0 ? `${v}` : v >= 100 ? v.toFixed(0) : v.toFixed(1);
   return `${n < 0 ? "-" : ""}${s} ${units[u]}`;
+}
+
+/** Days since `seconds` (epoch), or null when unknown. */
+export function daysSince(seconds: number | null): number | null {
+  return seconds === null ? null : Math.max(0, Math.floor((Date.now() / 1000 - seconds) / 86_400));
+}
+
+export function lastUsedText(seconds: number | null): string {
+  const days = daysSince(seconds);
+  if (days === null) return "last use unknown";
+  if (days === 0) return "used today";
+  return `last used ${days} day${days === 1 ? "" : "s"} ago`;
 }
 
 export function tildify(path: string, home: string, sep = "/"): string {

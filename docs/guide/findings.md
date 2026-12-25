@@ -13,7 +13,7 @@ Each finding shows:
   - <Badge type="warning" text="Review" /> rebuildable but costly to get back (large model downloads, build archives);
   - <Badge type="danger" text="Personal" /> your own data, such as device backups.
 - The **official tool** OpenDisk will use instead of deleting files, when there is one (`brew cleanup`,
-  `xcrun simctl delete unavailable`, `docker system prune`…).
+  `xcrun simctl delete`, `docker system prune`…).
 - The **apps that must be closed** before cleaning it.
 
 Click a finding to see every matched folder or file, its size, and **Show in Finder**.

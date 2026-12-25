@@ -5,11 +5,13 @@
 //! safe and *what must be closed* first. Only paths a rule covers can be
 //! cleaned (plus paths the user explicitly picks, which always go to Trash).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use globset::{Glob, GlobMatcher, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
+
+use crate::projects::{self, ArtifactSpec};
 
 /// How safe it is to remove what a rule matches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -36,10 +38,19 @@ pub enum MatchKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PreferCommand {
-    /// Program and arguments, run without a shell.
+    /// Program and arguments, run without a shell. `{name}` stands for the
+    /// file name of the item being cleaned.
     pub argv: Vec<String>,
     /// What the command does, shown in the preview.
     pub description: String,
+}
+
+impl PreferCommand {
+    /// The arguments for one item.
+    pub fn argv_for(&self, path: &Path) -> Vec<String> {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        self.argv.iter().map(|a| a.replace("{name}", &name)).collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,7 +62,11 @@ pub struct Rule {
     pub safety: Safety,
     pub explanation: String,
     /// Globs relative to `~` (`*`, `?`, `[..]`, `{a,b}` within one component).
+    #[serde(default)]
     pub paths: Vec<String>,
+    /// Instead of `paths`: a rebuildable folder found inside projects.
+    #[serde(default)]
+    pub artifact: Option<ArtifactSpec>,
     #[serde(default)]
     pub exclude: Vec<String>,
     #[serde(default)]
@@ -98,12 +113,14 @@ struct RuleFile {
 
 /// Categories the UI knows how to label, in display order.
 pub const CATEGORIES: &[(&str, &str)] = &[
+    ("projects", "Project dependencies & builds"),
     ("ai-models", "AI models"),
     ("xcode", "Xcode & simulators"),
     ("javascript", "JavaScript"),
     ("jvm", "Java & Android"),
     ("python", "Python"),
     ("rust-go", "Rust & Go"),
+    ("dotnet-dart", ".NET & Flutter"),
     ("containers", "Containers"),
     ("homebrew", "Homebrew"),
     ("app-caches", "App caches"),
@@ -152,8 +169,15 @@ impl RuleSet {
             if !ids.insert(&r.id) {
                 return bad("duplicate id");
             }
-            if r.paths.is_empty() {
-                return bad("no paths");
+            match &r.artifact {
+                Some(_) if !r.paths.is_empty() => return bad("paths and artifact exclude each other"),
+                Some(a) => {
+                    if let Err(e) = a.validate() {
+                        return bad(&e);
+                    }
+                }
+                None if r.paths.is_empty() => return bad("no paths"),
+                None => {}
             }
             for p in r.paths.iter().chain(&r.exclude) {
                 if !p.starts_with("~/") {
@@ -181,6 +205,15 @@ impl RuleSet {
         Ok(())
     }
 
+    /// One platform's rules plus the project rules every platform shares.
+    fn shipped(yaml: &str) -> Self {
+        let mut set = Self::from_yaml(yaml).expect("built-in rules are valid");
+        let projects = Self::from_yaml(include_str!("../rules/projects.yaml")).expect("built-in rules are valid");
+        set.rules.extend(projects.rules);
+        set.validate().expect("built-in rules are valid");
+        set
+    }
+
     /// The rules shipped with OpenDisk for the current platform.
     pub fn builtin() -> &'static RuleSet {
         if cfg!(target_os = "macos") {
@@ -195,20 +228,27 @@ impl RuleSet {
     /// The macOS rules (`rules/macos.yaml`), available on every platform for tests.
     pub fn macos() -> &'static RuleSet {
         static SET: OnceLock<RuleSet> = OnceLock::new();
-        SET.get_or_init(|| RuleSet::from_yaml(include_str!("../rules/macos.yaml")).expect("built-in rules are valid"))
+        SET.get_or_init(|| RuleSet::shipped(include_str!("../rules/macos.yaml")))
     }
 
     /// The Linux rules (`rules/linux.yaml`), available on every platform for tests.
     pub fn linux() -> &'static RuleSet {
         static SET: OnceLock<RuleSet> = OnceLock::new();
-        SET.get_or_init(|| RuleSet::from_yaml(include_str!("../rules/linux.yaml")).expect("built-in rules are valid"))
+        SET.get_or_init(|| RuleSet::shipped(include_str!("../rules/linux.yaml")))
     }
 
     /// The Windows rules (`rules/windows.yaml`), available on every platform
     /// for tests.
     pub fn windows() -> &'static RuleSet {
         static SET: OnceLock<RuleSet> = OnceLock::new();
-        SET.get_or_init(|| RuleSet::from_yaml(include_str!("../rules/windows.yaml")).expect("built-in rules are valid"))
+        SET.get_or_init(|| RuleSet::shipped(include_str!("../rules/windows.yaml")))
+    }
+
+    /// Only the rules that look inside projects.
+    pub fn projects_only(&self) -> RuleSet {
+        RuleSet {
+            rules: self.rules.iter().filter(|r| r.artifact.is_some()).cloned().collect(),
+        }
     }
 
     pub fn get(&self, id: &str) -> Option<&Rule> {
@@ -219,6 +259,7 @@ impl RuleSet {
 /// A rule's globs compiled against a concrete home folder.
 pub struct CompiledRule<'a> {
     pub rule: &'a Rule,
+    home: PathBuf,
     include: Vec<GlobMatcher>,
     exclude: GlobSet,
 }
@@ -245,14 +286,18 @@ impl<'a> CompiledRule<'a> {
         }
         Self {
             rule,
+            home: home.to_path_buf(),
             include,
             exclude: ex.build().expect("validated globs"),
         }
     }
 
     /// Whether `path` is one of this rule's targets (matches a pattern and no
-    /// exclusion). Does not touch the filesystem.
+    /// exclusion). Only artifact rules read the filesystem.
     pub fn matches(&self, path: &Path) -> bool {
+        if let Some(artifact) = &self.rule.artifact {
+            return projects::matches(artifact, path, &self.home);
+        }
         self.include.iter().any(|g| g.is_match(path)) && !self.exclude.is_match(path)
     }
 
@@ -373,7 +418,11 @@ mod tests {
                 set.rules.len()
             );
             for r in &set.rules {
-                assert!(!r.examples.is_empty(), "rule {} needs at least one example", r.id);
+                assert!(
+                    r.artifact.is_some() || !r.examples.is_empty(),
+                    "rule {} needs at least one example",
+                    r.id
+                );
             }
         }
         assert!(!RuleSet::builtin().rules.is_empty());

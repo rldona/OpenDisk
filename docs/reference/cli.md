@@ -28,6 +28,16 @@ Lists what the rules found, grouped by category, largest first.
 | `--all` | Show every matched path, not only the top 5 per rule |
 | `--json` | Machine-readable output |
 
+### `opendisk projects`
+
+Lists [packages and builds inside your projects](/guide/projects), by project, with when each one was last used.
+
+| Option | |
+| --- | --- |
+| `--idle-days N` | Only projects not used for `N` days (default 0, all of them) |
+| `--min-size SIZE` | Hide folders smaller than this (default `1MB`) |
+| `--json` | Machine-readable output |
+
 ### `opendisk large [PATH]`
 
 Lists the individual files above a size, anywhere under `PATH`, largest first. It does not depend on the rules: it is
@@ -61,6 +71,7 @@ With no `--rule` or `--safety`, it selects every *regenerable* finding.
 | `--rule ID` | Only these rules (repeatable; see `opendisk rules`) |
 | `--safety LEVEL` | Only these safety levels: `regenerable`, `review`, `personal` (repeatable) |
 | `--min-size SIZE` | Skip items smaller than this (default `1MB`) |
+| `--idle-days N` | Inside projects, only clean the ones not used for `N` days (default 30; `0` includes active projects) |
 | `--execute` | Really clean. Asks for confirmation |
 | `--yes`, `-y` | Don't ask for confirmation (needed without a terminal) |
 | `--delete-regenerable` | Delete regenerable caches instead of moving them to the Trash |
@@ -70,6 +81,7 @@ With no `--rule` or `--safety`, it selects every *regenerable* finding.
 ```bash
 opendisk clean --rule npm-cache --rule pip-cache                 # dry run
 opendisk clean --rule npm-cache --execute --delete-regenerable  # frees the space now
+opendisk clean --rule project-node-modules --idle-days 90        # packages of projects idle for 3 months
 ```
 
 After a real clean it prints the space really freed and the run id for undo.

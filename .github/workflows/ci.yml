@@ -84,6 +84,7 @@ jobs:
       - run: npm run build
         working-directory: app
       - run: cargo clippy -p opendisk-app --all-targets -- -D warnings
+      - run: cargo test -p opendisk-app
       - name: Build universal .app and .dmg (ad-hoc signed, not notarized)
         working-directory: app
         run: npx tauri build --target universal-apple-darwin --bundles app,dmg
